@@ -35,7 +35,7 @@ public class PortalController {
  }
  public record SituacaoTreinamento(long funcionarioId,String funcionario,long nrId,long numero,String nome,java.time.LocalDate data,java.time.LocalDate vencimento,String situacao,Long dias) {}
  @GetMapping("/situacoes-treinamentos") public List<SituacaoTreinamento> situacoes(Authentication a, @RequestParam(defaultValue="false") boolean todos) {
-  boolean autorizado=a.getAuthorities().stream().anyMatch(r->r.getAuthority().equals("ROLE_ADM")||r.getAuthority().equals("ROLE_tst"));
+  boolean autorizado=a.getAuthorities().stream().anyMatch(r->java.util.Set.of("ROLE_ADM","ROLE_tst","ROLE_rh","ROLE_gerencia").contains(r.getAuthority()));
   if(todos&&!autorizado) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
   return situacoesTreinamento(todos?null:Long.valueOf(a.getName()),java.time.LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo")));
  }

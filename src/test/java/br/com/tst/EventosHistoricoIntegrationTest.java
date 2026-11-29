@@ -315,6 +315,8 @@ class EventosHistoricoIntegrationTest {
       var registro=java.util.stream.StreamSupport.stream(dados.spliterator(),false).filter(t->t.path("nrId").asLong()==nr).findFirst().orElseThrow();
       assertEquals("vencido",registro.path("situacao").asText()); org.junit.jupiter.api.Assertions.assertTrue(registro.path("data").isNull());
       mvc.perform(get("/portal/situacoes-treinamentos?todos=true").header("Authorization","Bearer "+field)).andExpect(status().isForbidden());
+      String rh=login("rh","10000000032");
+      mvc.perform(get("/portal/situacoes-treinamentos?todos=true").header("Authorization","Bearer "+rh)).andExpect(status().isOk());
       Long antiga=jdbc.queryForObject("insert into turmas_treinamento(nr_id,data,horario) values(?,date '2000-01-01',current_time) returning id",Long.class,nr);
       jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente) values(?,?,true)",antiga,funcionario);
       dados=json.readTree(mvc.perform(get("/portal/situacoes-treinamentos").header("Authorization","Bearer "+field)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
