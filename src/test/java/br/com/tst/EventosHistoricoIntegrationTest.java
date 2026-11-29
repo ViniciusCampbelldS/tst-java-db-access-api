@@ -289,7 +289,7 @@ class EventosHistoricoIntegrationTest {
         long nr = json.readTree(mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
                 .content("{\"numero\":919,\"nome\":\"NR sem vencimento\"}")).andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString()).get("id").asLong();
-        Long turma=jdbc.queryForObject("insert into turmas_treinamento(nr_id,data,horario) values(?,current_date,current_time) returning id",Long.class,nr);
+      Long turma=jdbc.queryForObject("insert into turmas_treinamento(nr_id,data,horario) values(?,current_date,current_time) returning id",Long.class,nr);
         jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente,vencimento) values(?,?,true,?)",turma,ativo,java.sql.Date.valueOf("2000-01-01"));
         jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente,vencimento) values(?,?,true,?)",turma,inativo,java.sql.Date.valueOf("2000-01-01"));
         jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente,vencimento) values(?,?,true,?)",turma,afastado,java.sql.Date.valueOf("2000-01-01"));
@@ -304,5 +304,24 @@ class EventosHistoricoIntegrationTest {
         assertEquals(base.get("treinamentos").get("total").asLong()+2,resultado.get("treinamentos").get("total").asLong());
         assertEquals(base.get("treinamentos").get("emDia").asLong()+2,resultado.get("treinamentos").get("emDia").asLong());
         org.junit.jupiter.api.Assertions.assertFalse(resultado.toString().contains("funcionario"));
+    }
+    @Test
+    void nrObrigatoriaSemTreinamentoEVencidaAteNovaConclusao() throws Exception {
+      String adm=login("ADM","10000000030"); String field=login("field","10000000031"); long funcionario=idDe("10000000031");
+      long nr=json.readTree(mvc.perform(post("/nrs").header("Authorization","Bearer "+adm).contentType("application/json").content("{\"numero\":18,\"nome\":\"Teste obrigatório\",\"validadeMeses\":12}"))
+        .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
+      jdbc.update("insert into funcionarios_nrs(funcionario_id,nr_id) values(?,?)",funcionario,nr);
+      var dados=json.readTree(mvc.perform(get("/portal/situacoes-treinamentos").header("Authorization","Bearer "+field)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+      var registro=java.util.stream.StreamSupport.stream(dados.spliterator(),false).filter(t->t.path("nrId").asLong()==nr).findFirst().orElseThrow();
+      assertEquals("vencido",registro.path("situacao").asText()); org.junit.jupiter.api.Assertions.assertTrue(registro.path("data").isNull());
+      mvc.perform(get("/portal/situacoes-treinamentos?todos=true").header("Authorization","Bearer "+field)).andExpect(status().isForbidden());
+      Long antiga=jdbc.queryForObject("insert into turmas_treinamento(nr_id,data,horario) values(?,date '2000-01-01',current_time) returning id",Long.class,nr);
+      jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente) values(?,?,true)",antiga,funcionario);
+      dados=json.readTree(mvc.perform(get("/portal/situacoes-treinamentos").header("Authorization","Bearer "+field)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+      registro=java.util.stream.StreamSupport.stream(dados.spliterator(),false).filter(t->t.path("nrId").asLong()==nr).findFirst().orElseThrow(); assertEquals("vencido",registro.path("situacao").asText());
+      Long turma=jdbc.queryForObject("insert into turmas_treinamento(nr_id,data,horario) values(?,current_date,current_time) returning id",Long.class,nr);
+      jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente) values(?,?,true)",turma,funcionario);
+      dados=json.readTree(mvc.perform(get("/portal/situacoes-treinamentos").header("Authorization","Bearer "+field)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+      registro=java.util.stream.StreamSupport.stream(dados.spliterator(),false).filter(t->t.path("nrId").asLong()==nr).findFirst().orElseThrow(); assertEquals("em_dia",registro.path("situacao").asText());
     }
 }

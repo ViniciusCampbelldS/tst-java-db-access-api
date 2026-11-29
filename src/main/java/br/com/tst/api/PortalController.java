@@ -28,8 +28,39 @@ public class PortalController {
  @GetMapping("/conformidade") public Conformidade conformidade() {
   var hoje=java.time.LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));
   var epis=jdbc.query("select e.vencimento,coalesce(c.dias_aviso,30) dias from epis e join entrega_epi_itens i on i.epi_id=e.id and i.encerrado_em is null join entregas_epi d on d.id=i.entrega_id join funcionarios f on f.id=d.funcionario_id left join cas c on c.ca=e.ca where f.status in ('At','Af') and e.substituido=false and e.data_descarte is null", (rs,n)->new java.util.AbstractMap.SimpleEntry<>(rs.getObject("vencimento",java.time.LocalDate.class),rs.getInt("dias")));
-  var treinos=jdbc.query("select case when n.validade_meses is null then null else coalesce(p.vencimento,t.data + cast(round(n.validade_meses*30.436875) as integer)) end vencimento,30 dias from presencas_treinamento p join turmas_treinamento t on t.id=p.turma_id join nrs n on n.id=t.nr_id join funcionarios f on f.id=p.funcionario_id where p.presente=true and f.status in ('At','Af')", (rs,n)->new java.util.AbstractMap.SimpleEntry<>(rs.getObject("vencimento",java.time.LocalDate.class),rs.getInt("dias")));
-  return new Conformidade(resumir(epis,hoje),resumir(treinos,hoje));
+  var obrigatorios=situacoesTreinamento(null,hoje);
+  long vencidos=obrigatorios.stream().filter(t->t.situacao().equals("vencido")).count();
+  long proximos=obrigatorios.stream().filter(t->t.situacao().equals("proximo")).count();
+  return new Conformidade(resumir(epis,hoje),new ResumoConformidade(obrigatorios.size(),obrigatorios.size()-vencidos-proximos,proximos,vencidos));
+ }
+ public record SituacaoTreinamento(long funcionarioId,String funcionario,long nrId,long numero,String nome,java.time.LocalDate data,java.time.LocalDate vencimento,String situacao,Long dias) {}
+ @GetMapping("/situacoes-treinamentos") public List<SituacaoTreinamento> situacoes(Authentication a, @RequestParam(defaultValue="false") boolean todos) {
+  boolean autorizado=a.getAuthorities().stream().anyMatch(r->r.getAuthority().equals("ROLE_ADM")||r.getAuthority().equals("ROLE_tst"));
+  if(todos&&!autorizado) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+  return situacoesTreinamento(todos?null:Long.valueOf(a.getName()),java.time.LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo")));
+ }
+ private List<SituacaoTreinamento> situacoesTreinamento(Long funcionarioId,java.time.LocalDate hoje) {
+  String sql="""
+    with pares as (
+      select fn.funcionario_id,fn.nr_id from funcionarios_nrs fn
+      union
+      select p.funcionario_id,t.nr_id from presencas_treinamento p join turmas_treinamento t on t.id=p.turma_id where p.presente=true and t.data<=?
+    ), concluidos as (
+      select p.funcionario_id,t.nr_id,t.data,row_number() over(partition by p.funcionario_id,t.nr_id order by t.data desc,t.id desc) ordem
+      from presencas_treinamento p join turmas_treinamento t on t.id=p.turma_id where p.presente=true and t.data<=?
+    )
+    select f.id funcionario_id,f.nome funcionario,n.id nr_id,n.numero,n.nome,n.validade_meses,c.data
+    from pares x join funcionarios f on f.id=x.funcionario_id join nrs n on n.id=x.nr_id
+    left join concluidos c on c.funcionario_id=x.funcionario_id and c.nr_id=x.nr_id and c.ordem=1
+    where f.status in ('At','Af') and (cast(? as bigint) is null or f.id=?) order by f.nome,n.numero,n.nome
+    """;
+  return jdbc.query(sql,(rs,i)->{
+   var data=rs.getObject("data",java.time.LocalDate.class); var validade=(Number)rs.getObject("validade_meses");
+   java.time.LocalDate vencimento=data==null||validade==null?null:data.plusDays(Math.round(validade.doubleValue()*30.436875));
+   Long dias=vencimento==null?null:java.time.temporal.ChronoUnit.DAYS.between(hoje,vencimento);
+   String situacao=data==null||dias!=null&&dias<0?"vencido":dias!=null&&dias<=30?"proximo":"em_dia";
+   return new SituacaoTreinamento(rs.getLong("funcionario_id"),rs.getString("funcionario"),rs.getLong("nr_id"),rs.getLong("numero"),rs.getString("nome"),data,vencimento,situacao,dias);
+  },hoje,hoje,funcionarioId,funcionarioId);
  }
  private static ResumoConformidade resumir(List<? extends Map.Entry<java.time.LocalDate,Integer>> itens,java.time.LocalDate hoje){long dia=0,proximos=0,vencidos=0;for(var item:itens){var data=item.getKey();if(data==null||data.isAfter(hoje.plusDays(item.getValue())))dia++;else if(data.isBefore(hoje))vencidos++;else proximos++;}return new ResumoConformidade(itens.size(),dia,proximos,vencidos);}
  public record Relato(@NotNull @Positive Long epiId,@NotBlank @Size(max=100) String situacao,@Size(max=4000)String comentario){}
