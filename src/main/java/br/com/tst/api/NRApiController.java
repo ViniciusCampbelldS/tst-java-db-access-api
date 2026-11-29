@@ -43,7 +43,6 @@ public class NRApiController {
     @PostMapping
     @Transactional
     public ResponseEntity<NRResponse> cadastrar(@Valid @RequestBody NRRequest request) {
-        if (nrRepository.existsByNumero(request.numero())) throw new IllegalArgumentException("Número de NR já cadastrado.");
         var novo = new NR(request.numero().longValue(), request.nome().trim());
         novo.setValidadeMeses(request.validadeMeses());
         NR nr = nrRepository.save(novo);
@@ -58,7 +57,6 @@ public class NRApiController {
             @PathVariable Long id,
             @Valid @RequestBody NRRequest request
     ) {
-        if (nrRepository.existsByNumeroAndIdNot(request.numero(), id)) throw new IllegalArgumentException("Número de NR já cadastrado.");
         NR nr = buscarNr(id);
         var antes = snap(nr);
         nr.setNumero(request.numero()); nr.setNome(request.nome().trim()); if (request.validadeMeses() != null) nr.setValidadeMeses(request.validadeMeses());

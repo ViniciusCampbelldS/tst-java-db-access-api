@@ -78,9 +78,10 @@ public class TreinamentoApiController {
         jdbc.update("update turmas_treinamento set documento_nome=null,documento_tipo_conteudo=null,documento_conteudo=null where id=?", turmaId);
         historico.registrar("TURMA", turmaId, "DOCUMENTO_EXCLUSAO", antes, null);
     }
-    private static Map<String,Object> presencaSnap(Map<String,Object> r, long funcionarioId) {
+    private Map<String,Object> presencaSnap(Map<String,Object> r, long funcionarioId) {
         var m = new java.util.LinkedHashMap<String,Object>();
         m.put("_funcionarioId", funcionarioId);
+        m.put("_funcionarioNome", jdbc.queryForObject("select nome from funcionarios where id=?", String.class, funcionarioId));
         m.put("presente", r.get("presente"));
         m.put("concluidoEm", r.get("concluido_em") == null ? null : r.get("concluido_em").toString());
         m.put("vencimento", r.get("vencimento") == null ? null : r.get("vencimento").toString());

@@ -177,6 +177,8 @@ class EventosHistoricoIntegrationTest {
         var presenca = historico(adm, "TURMA", turma).get(0);
         assertEquals("PRESENCA", presenca.get("acao").asText());
         assertEquals(aluno, presenca.get("depois").get("funcionarioId").asLong());
+        assertEquals("Teste", presenca.get("funcionarioNome").asText());
+        assertEquals(778, presenca.get("numeroNr").asInt());
         assertEquals(true, presenca.get("depois").get("presente").asBoolean());
         mvc.perform(put("/treinamentos/turmas/" + turma).header("Authorization", "Bearer " + adm)
                 .contentType("application/json").content(json.writeValueAsString(Map.of("nrId",nrId,"data","2026-09-03","horario","09:00:00"))))
@@ -242,5 +244,18 @@ class EventosHistoricoIntegrationTest {
                 .andExpect(jsonPath("$.total").value(0));
         mvc.perform(get("/historico?areaDoSite=NR&registroId=" + primeiroId + "&de=2000-01-01").header("Authorization", "Bearer " + adm))
                 .andExpect(jsonPath("$.total").value(1));
+    }
+    @Test
+    void permiteNumerosDeNrIguaisComIdsDistintos() throws Exception {
+        String adm = login("ADM", "10000000007");
+        var primeira = json.readTree(mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm)
+                .contentType("application/json").content("{\"numero\":900,\"nome\":\"Primeira NR\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        var segunda = json.readTree(mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm)
+                .contentType("application/json").content("{\"numero\":900,\"nome\":\"Segunda NR\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        org.junit.jupiter.api.Assertions.assertNotEquals(primeira.get("id").asLong(), segunda.get("id").asLong());
+        assertEquals(900, primeira.get("numero").asInt());
+        assertEquals(900, segunda.get("numero").asInt());
     }
 }

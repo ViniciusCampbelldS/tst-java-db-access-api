@@ -28,7 +28,7 @@ public class HistoricoService {
     public record Comentario(String texto, java.time.Instant criadoEm) {}
 
     public record Evento(Long id, Long autorId, String autorNome, java.time.Instant criadoEm, String areaDoSite,
-                         Long registroId, String acao, Object antes, Object depois, List<Comentario> comentarios) {}
+                         Long registroId, String acao, Object antes, Object depois, List<Comentario> comentarios, Integer numeroNr, String funcionarioNome) {}
 
     public record Pagina(List<Evento> itens, long total, int pagina, int tamanho) {}
 
@@ -105,8 +105,47 @@ public class HistoricoService {
                         .add(new Comentario(rs.getString("texto"), rs.getTimestamp("criado_em").toInstant())); }, ids.toArray());
 
         var itens = linhas.stream().map(l -> new Evento(l.id(), l.autorId(), l.autorNome(), l.criadoEm(), l.areaDoSite(),
-                l.registroId(), l.acao(), l.antes(), l.depois(), comentarios.getOrDefault(l.id(), List.of()))).toList();
+                l.registroId(), l.acao(), l.antes(), l.depois(), comentarios.getOrDefault(l.id(), List.of()), numeroNr(l), funcionarioNome(l))).toList();
         return new Pagina(itens, total == null ? 0 : total, pagina, tamanho);
+    }
+    private Integer numeroNr(Linha linha) {
+        if ("NR".equals(linha.areaDoSite())) {
+            Long numero = numeroCampo(linha.depois(), "numero");
+            if (numero == null) numero = numeroCampo(linha.antes(), "numero");
+            if (numero != null) return numero.intValue();
+            var valores = jdbc.queryForList("select numero from nrs where id=?", Integer.class, linha.registroId());
+            return valores.isEmpty() ? null : valores.getFirst();
+        }
+        if (!"TURMA".equals(linha.areaDoSite())) return null;
+        Long nrId = numeroCampo(linha.depois(), "nrId");
+        if (nrId == null) nrId = numeroCampo(linha.antes(), "nrId");
+        var valores = nrId == null
+                ? jdbc.queryForList("select n.numero from turmas_treinamento t join nrs n on n.id=t.nr_id where t.id=?", Integer.class, linha.registroId())
+                : jdbc.queryForList("select numero from nrs where id=?", Integer.class, nrId);
+        return valores.isEmpty() ? null : valores.getFirst();
+    }
+
+    private String funcionarioNome(Linha linha) {
+        if (!"TURMA".equals(linha.areaDoSite()) || !"PRESENCA".equals(linha.acao())) return null;
+        String nome = textoCampo(linha.depois(), "funcionarioNome");
+        if (nome == null) nome = textoCampo(linha.antes(), "funcionarioNome");
+        if (nome != null) return nome;
+        Long id = numeroCampo(linha.depois(), "funcionarioId");
+        if (id == null) id = numeroCampo(linha.antes(), "funcionarioId");
+        if (id == null) return null;
+        var nomes = jdbc.queryForList("select nome from funcionarios where id=?", String.class, id);
+        return nomes.isEmpty() ? null : nomes.getFirst();
+    }
+
+    private static Long numeroCampo(Object origem, String campo) {
+        if (!(origem instanceof com.fasterxml.jackson.databind.JsonNode node)) return null;
+        var valor = node.get(campo);
+        return valor != null && valor.isIntegralNumber() ? valor.longValue() : null;
+    }
+    private static String textoCampo(Object origem, String campo) {
+        if (!(origem instanceof com.fasterxml.jackson.databind.JsonNode node)) return null;
+        var valor = node.get(campo);
+        return valor != null && valor.isTextual() ? valor.asText() : null;
     }
     /** Acrescenta uma nota ao evento; as notas não podem ser editadas nem removidas. */
     @Transactional
