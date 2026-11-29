@@ -2,9 +2,9 @@ package br.com.tst.dto;
 
 import br.com.tst.model.NR;
 
-public record NRResponse(Long id, String nome, Double validadeMeses) {
+public record NRResponse(Long id, Integer numero, String nome, Double validadeMeses) {
 
     public static NRResponse from(NR nr) {
-        return new NRResponse(nr.getId(), nr.getNome(), nr.getValidadeMeses());
+        return new NRResponse(nr.getId(), nr.getNumero(), nr.getNome(), nr.getValidadeMeses());
     }
 }

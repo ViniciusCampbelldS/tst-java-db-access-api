@@ -14,7 +14,11 @@ import jakarta.validation.constraints.Size;
 public class NR {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(nullable = false, unique = true)
+    private Integer numero;
 
     @NotBlank(message = "Informe o nome da NR.")
     @Size(max = 250, message = "O nome deve possuir no máximo 250 caracteres.")
@@ -28,7 +32,7 @@ public class NR {
     }
 
     public NR(Long id, String nome) {
-        this.id = id;
+        this.numero = id.intValue();
         this.nome = nome;
     }
 
@@ -39,6 +43,9 @@ public class NR {
     public void setId(Long id) {
         this.id = id;
     }
+
+    public Integer getNumero() { return numero; }
+    public void setNumero(Integer numero) { this.numero = numero; }
 
     public Double getValidadeMeses() {
         return validadeMeses;

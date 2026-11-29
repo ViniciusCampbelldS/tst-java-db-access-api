@@ -10,6 +10,6 @@ public class EpiCatalogoController {
  public record Sugestao(Integer ca,String nome){}
  @GetMapping public List<Sugestao> listar(@RequestParam String ca){
   if(ca==null||!ca.matches("[0-9]{1,10}"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Digite somente números no CA.");
-  return jdbc.query("select distinct ca,nome from epis where cast(ca as varchar) like ? order by ca,nome limit 12",(rs,n)->new Sugestao(rs.getInt(1),rs.getString(2)),ca+"%");
+  return jdbc.query("select ca,nome from cas where cast(ca as varchar) like ? order by case when cast(ca as varchar) = ? then 0 else 1 end,ca,nome limit 12",(rs,n)->new Sugestao(rs.getInt(1),rs.getString(2)),ca+"%",ca);
  }
 }

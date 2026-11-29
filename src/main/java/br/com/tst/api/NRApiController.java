@@ -43,8 +43,8 @@ public class NRApiController {
     @PostMapping
     @Transactional
     public ResponseEntity<NRResponse> cadastrar(@Valid @RequestBody NRRequest request) {
-        if (nrRepository.existsById(request.id())) throw new IllegalArgumentException("Número de NR já cadastrado.");
-        var novo = new NR(request.id(), request.nome().trim());
+        if (nrRepository.existsByNumero(request.numero())) throw new IllegalArgumentException("Número de NR já cadastrado.");
+        var novo = new NR(request.numero().longValue(), request.nome().trim());
         novo.setValidadeMeses(request.validadeMeses());
         NR nr = nrRepository.save(novo);
         historico.registrar("NR", nr.getId(), "CRIACAO", null, snap(nr));
@@ -58,10 +58,10 @@ public class NRApiController {
             @PathVariable Long id,
             @Valid @RequestBody NRRequest request
     ) {
-        if (!id.equals(request.id())) throw new IllegalArgumentException("O número da NR não pode ser alterado.");
+        if (nrRepository.existsByNumeroAndIdNot(request.numero(), id)) throw new IllegalArgumentException("Número de NR já cadastrado.");
         NR nr = buscarNr(id);
         var antes = snap(nr);
-        nr.setNome(request.nome()); if (request.validadeMeses() != null) nr.setValidadeMeses(request.validadeMeses());
+        nr.setNumero(request.numero()); nr.setNome(request.nome().trim()); if (request.validadeMeses() != null) nr.setValidadeMeses(request.validadeMeses());
         var salvo = nrRepository.save(nr);
         historico.registrar("NR", salvo.getId(), "EDICAO", antes, snap(salvo));
         return NRResponse.from(salvo);
@@ -79,6 +79,7 @@ public class NRApiController {
 
     private static Map<String, Object> snap(NR nr) {
         var m = new java.util.LinkedHashMap<String, Object>();
+        m.put("numero", nr.getNumero());
         m.put("nome", nr.getNome());
         m.put("validadeMeses", nr.getValidadeMeses());
         return m;

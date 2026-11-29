@@ -33,9 +33,11 @@ public class Epi {
     @Column(nullable = false, length = 20)
     private String lote;
 
-    @NotBlank(message = "Informe o nome do epi.")
-    @Size(max = 600, message = "O nome deve possuir no máximo 600 caracteres.")
-    @Column(nullable = false, length = 600)
+    @jakarta.persistence.ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "ca", referencedColumnName = "ca", insertable = false, updatable = false)
+    private DiasNotificacaoEpi catalogo;
+
+    @jakarta.persistence.Transient
     private String nome;
 
     @NotNull(message = "Informe o vencimento.")
@@ -79,7 +81,7 @@ public class Epi {
     }
 
     public String getNome() {
-        return nome;
+        return catalogo == null ? nome : catalogo.getNome();
     }
 
     public Integer getCa() {
@@ -88,6 +90,7 @@ public class Epi {
 
     public void setCa(Integer ca) {
         this.ca = ca;
+        this.catalogo = null;
     }
 
     public String getLote() {

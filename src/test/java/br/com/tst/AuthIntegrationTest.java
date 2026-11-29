@@ -45,9 +45,9 @@ class AuthIntegrationTest {
  @Test void permissionsRespectRoleAndSessionUsesCurrentDatabaseRole()throws Exception{
  var f=user("33333333333","rh");String token=login(f.getCpf());
  mvc.perform(get("/funcionarios").header("Authorization","Bearer "+token)).andExpect(status().isOk());
- mvc.perform(post("/dias-notificacao-epis").header("Authorization","Bearer "+token).contentType("application/json").content("{\"ca\":123,\"diasAviso\":30}")).andExpect(status().isForbidden());
+ mvc.perform(post("/dias-notificacao-epis").header("Authorization","Bearer "+token).contentType("application/json").content("{\"ca\":123,\"diasAviso\":30,\"nome\":\"Luva\"}")).andExpect(status().isForbidden());
  f=repository.findById(f.getId()).orElseThrow();f.setPermissoes("gerencia");repository.save(f);
- mvc.perform(post("/dias-notificacao-epis").header("Authorization","Bearer "+token).contentType("application/json").content("{\"ca\":123,\"diasAviso\":30}")).andExpect(status().isCreated());
+ mvc.perform(post("/dias-notificacao-epis").header("Authorization","Bearer "+token).contentType("application/json").content("{\"ca\":123,\"diasAviso\":30,\"nome\":\"Luva\"}")).andExpect(status().isCreated());
  }
  @Test void hrCannotSetPasswordsOrElevateOwnRole()throws Exception{
  var f=user("44444444444","rh");String token=login(f.getCpf());

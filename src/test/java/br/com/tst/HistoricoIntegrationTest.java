@@ -53,21 +53,36 @@ class HistoricoIntegrationTest {
         long id = json.readTree(mvc.perform(post("/epis").header("Authorization", "Bearer " + tst).contentType("application/json")
                 .content(json.writeValueAsString(body))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
         mvc.perform(patch("/epis/" + id).header("Authorization", "Bearer " + tst).contentType("application/json")
-                .content("{\"nome\":\"Luva nitrílica\"}")).andExpect(status().isOk());
+                .content("{\"lote\":\"L2\"}")).andExpect(status().isOk());
         mvc.perform(patch("/epis/" + id).header("Authorization", "Bearer " + tst).contentType("application/json")
-                .content("{\"nome\":\"Luva nitrílica\"}")).andExpect(status().isOk());
+                .content("{\"lote\":\"L2\"}")).andExpect(status().isOk());
 
         mvc.perform(get("/historico?areaDoSite=EPI&registroId=" + id).header("Authorization", "Bearer " + tst))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(2))
                 .andExpect(jsonPath("$.itens[0].acao").value("EDICAO"))
                 .andExpect(jsonPath("$.itens[0].autorId").value(autor))
-                .andExpect(jsonPath("$.itens[0].antes.nome").value("Luva"))
-                .andExpect(jsonPath("$.itens[0].depois.nome").value("Luva nitrílica"))
+                .andExpect(jsonPath("$.itens[0].antes.lote").value("L1"))
+                .andExpect(jsonPath("$.itens[0].depois.lote").value("L2"))
                 .andExpect(jsonPath("$.itens[0].depois.ca").doesNotExist())
                 .andExpect(jsonPath("$.itens[1].acao").value("CRIACAO"));
     }
 
+    @Test
+    void nomeDoEpiVemDoCatalogoDoCa() throws Exception {
+        String tst = login("tst", "99999999999");
+        var primeiro = Map.of("ca", 456, "lote", "L1", "nome", "Capacete", "vencimento", "2099-01-01", "substituido", false);
+        var segundo = Map.of("ca", 456, "lote", "L2", "nome", "Nome divergente", "vencimento", "2099-01-01", "substituido", false);
+        long id = json.readTree(mvc.perform(post("/epis").header("Authorization", "Bearer " + tst).contentType("application/json")
+                .content(json.writeValueAsString(primeiro))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(post("/epis").header("Authorization", "Bearer " + tst).contentType("application/json")
+                .content(json.writeValueAsString(segundo))).andExpect(status().isCreated()).andExpect(jsonPath("$.nome").value("Capacete"));
+        long caId = jdbc.queryForObject("select id from cas where ca=456", Long.class);
+        mvc.perform(put("/dias-notificacao-epis/" + caId).header("Authorization", "Bearer " + tst).contentType("application/json")
+                .content("{\"ca\":456,\"nome\":\"Capacete atualizado\",\"diasAviso\":20}")).andExpect(status().isOk());
+        mvc.perform(get("/epis/" + id).header("Authorization", "Bearer " + tst)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.nome").value("Capacete atualizado"));
+    }
     @Test
     void operarioNaoLeHistorico() throws Exception {
         String operario = login("field", "44444444444");
@@ -77,9 +92,9 @@ class HistoricoIntegrationTest {
     @Test
     void comentariosSaoSomenteDeAcrescimo() throws Exception {
         String adm = login("ADM", "66666666666");
-        mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
-                .content("{\"id\":901,\"nome\":\"NR 901 - Teste\"}")).andExpect(status().isCreated());
-        var lista = json.readTree(mvc.perform(get("/historico?areaDoSite=NR&registroId=901").header("Authorization", "Bearer " + adm))
+        long nr901 = json.readTree(mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
+                .content("{\"numero\":901,\"nome\":\"NR 901 - Teste\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+        var lista = json.readTree(mvc.perform(get("/historico?areaDoSite=NR&registroId=" + nr901 + "").header("Authorization", "Bearer " + adm))
                 .andReturn().getResponse().getContentAsString());
         long evento = lista.get("itens").get(0).get("id").asLong();
         org.junit.jupiter.api.Assertions.assertEquals("CRIACAO", lista.get("itens").get(0).get("acao").asText());
@@ -90,7 +105,7 @@ class HistoricoIntegrationTest {
                 .content("{\"texto\":\"Segunda nota\"}")).andExpect(jsonPath("$.length()").value(2));
         mvc.perform(post("/historico/" + evento + "/comentarios").header("Authorization", "Bearer " + adm).contentType("application/json")
                 .content("{\"texto\":\"  \"}")).andExpect(status().isBadRequest());
-        mvc.perform(get("/historico?areaDoSite=NR&registroId=901").header("Authorization", "Bearer " + adm))
+        mvc.perform(get("/historico?areaDoSite=NR&registroId=" + nr901 + "").header("Authorization", "Bearer " + adm))
                 .andExpect(jsonPath("$.itens[0].comentarios[1].texto").value("Segunda nota")).andExpect(jsonPath("$.itens[0].comentarios[1].criadoEm").exists());
         mvc.perform(put("/historico/" + evento + "/comentarios").header("Authorization", "Bearer " + adm).contentType("application/json")
                 .content("{\"texto\":\"x\"}")).andExpect(status().is4xxClientError());
@@ -99,10 +114,10 @@ class HistoricoIntegrationTest {
     @Test
     void exclusoesSaoRegistradasEFuncionarioApenasInativa() throws Exception {
         String adm = login("ADM", "77777777777");
-        mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
-                .content("{\"id\":902,\"nome\":\"NR 902 - Teste\"}")).andExpect(status().isCreated());
-        mvc.perform(delete("/nrs/902").header("Authorization", "Bearer " + adm)).andExpect(status().isNoContent());
-        mvc.perform(get("/historico?areaDoSite=NR&registroId=902").header("Authorization", "Bearer " + adm))
+        long nr902 = json.readTree(mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
+                .content("{\"numero\":902,\"nome\":\"NR 902 - Teste\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(delete("/nrs/" + nr902).header("Authorization", "Bearer " + adm)).andExpect(status().isNoContent());
+        mvc.perform(get("/historico?areaDoSite=NR&registroId=" + nr902 + "").header("Authorization", "Bearer " + adm))
                 .andExpect(jsonPath("$.itens[0].acao").value("EXCLUSAO"))
                 .andExpect(jsonPath("$.itens[0].antes.nome").value("NR 902 - Teste"));
 

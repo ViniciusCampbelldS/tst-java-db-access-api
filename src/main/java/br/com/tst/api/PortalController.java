@@ -21,8 +21,8 @@ public class PortalController {
   return new PaginaPessoal(itens, resultado.total(), resultado.pagina(), resultado.tamanho());
  }
 
- @GetMapping("/epis") public List<Map<String,Object>> epis(Authentication a){return jdbc.queryForList(POSSE+"select e.id,e.ca,e.nome,e.vencimento,e.substituido,coalesce(d.dias_aviso,30) as \"diasAviso\" from epis e join atuais f on f.epi_id=e.id left join dias_notificacao_epis d on d.ca=e.ca where f.funcionario_id=?",Long.valueOf(a.getName()));}
- @GetMapping("/treinamentos") public List<Map<String,Object>> treinamentos(Authentication a){return jdbc.queryForList("select t.id,concat('NR-',lpad(cast(t.nr_id as varchar(10)),2,'0')) as nr,n.nome,t.data,p.vencimento,p.presente,coalesce(d.dias_aviso,30) as \"diasAviso\" from turmas_treinamento t join nrs n on n.id=t.nr_id join presencas_treinamento p on p.turma_id=t.id left join dias_notificacao_treinamentos d on d.nr=t.nr_id where p.funcionario_id=?",Long.valueOf(a.getName()));}
+ @GetMapping("/epis") public List<Map<String,Object>> epis(Authentication a){return jdbc.queryForList(POSSE+"select e.id,e.ca,d.nome,e.vencimento,e.substituido,coalesce(d.dias_aviso,30) as \"diasAviso\" from epis e join atuais f on f.epi_id=e.id left join cas d on d.ca=e.ca where f.funcionario_id=?",Long.valueOf(a.getName()));}
+ @GetMapping("/treinamentos") public List<Map<String,Object>> treinamentos(Authentication a){return jdbc.queryForList("select t.id,concat('NR-',lpad(cast(n.numero as varchar(10)),2,'0')) as nr,n.nome,t.data,p.vencimento,p.presente,30 as \"diasAviso\" from turmas_treinamento t join nrs n on n.id=t.nr_id join presencas_treinamento p on p.turma_id=t.id where p.funcionario_id=?",Long.valueOf(a.getName()));}
  public record Relato(@NotNull @Positive Long epiId,@NotBlank @Size(max=100) String situacao,@Size(max=4000)String comentario){}
  @PostMapping("/relatos") @ResponseStatus(HttpStatus.CREATED) public void relato(@Valid @RequestBody Relato r,Authentication a){Long id=Long.valueOf(a.getName());
  Integer owns=jdbc.queryForObject(POSSE+"select count(*) from atuais where epi_id=? and funcionario_id=?",Integer.class,r.epiId(),id);

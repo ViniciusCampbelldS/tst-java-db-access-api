@@ -151,24 +151,24 @@ class EventosHistoricoIntegrationTest {
     void validadeDaNrCursoTurmaPresencaEDocumentoSaoRegistrados() throws Exception {
         String adm = login("ADM", "10000000002");
         long aluno = idDe("10000000002");
-        mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
-                .content("{\"id\":777,\"nome\":\"NR 777 - Teste\",\"validadeMeses\":12.5}")).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.validadeMeses").value(12.5));
+        long nrId = json.readTree(mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
+                .content("{\"numero\":777,\"nome\":\"NR 777 - Teste\",\"validadeMeses\":12.5}")).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.validadeMeses").value(12.5)).andReturn().getResponse().getContentAsString()).get("id").asLong();
 
-        mvc.perform(put("/nrs/777").header("Authorization", "Bearer " + adm).contentType("application/json")
-                .content("{\"id\":777,\"nome\":\"NR 777 - Teste\",\"validadeMeses\":24}")).andExpect(status().isOk());
-        var nr = historico(adm, "NR", 777);
+        mvc.perform(put("/nrs/" + nrId).header("Authorization", "Bearer " + adm).contentType("application/json")
+                .content("{\"numero\":778,\"nome\":\"NR 777 - Teste\",\"validadeMeses\":24}")).andExpect(status().isOk()).andExpect(jsonPath("$.numero").value(778)).andExpect(jsonPath("$.id").value(nrId));
+        var nr = historico(adm, "NR", nrId);
         assertEquals("EDICAO", nr.get(0).get("acao").asText());
         assertEquals(12.5, nr.get(0).get("antes").get("validadeMeses").asDouble());
         assertEquals(24.0, nr.get(0).get("depois").get("validadeMeses").asDouble());
 
         long turma = json.readTree(mvc.perform(post("/treinamentos/turmas").header("Authorization", "Bearer " + adm).contentType("application/json")
-                .content(json.writeValueAsString(Map.of("nrId", 777, "data", "2026-09-01", "horario", "08:00:00", "funcionarioIds", List.of(aluno)))))
+                .content(json.writeValueAsString(Map.of("nrId", nrId, "data", "2026-09-01", "horario", "08:00:00", "funcionarioIds", List.of(aluno)))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
         assertEquals("CRIACAO", historico(adm, "TURMA", turma).get(0).get("acao").asText());
 
         mvc.perform(put("/treinamentos/turmas/" + turma).header("Authorization", "Bearer " + adm)
-                .contentType("application/json").content("{\"nrId\":777,\"data\":\"2026-09-02\",\"horario\":\"09:00:00\"}"))
+                .contentType("application/json").content(json.writeValueAsString(Map.of("nrId",nrId,"data","2026-09-02","horario","09:00:00"))))
                 .andExpect(status().isOk());
         assertEquals("EDICAO", historico(adm, "TURMA", turma).get(0).get("acao").asText());
 
@@ -179,7 +179,7 @@ class EventosHistoricoIntegrationTest {
         assertEquals(aluno, presenca.get("depois").get("funcionarioId").asLong());
         assertEquals(true, presenca.get("depois").get("presente").asBoolean());
         mvc.perform(put("/treinamentos/turmas/" + turma).header("Authorization", "Bearer " + adm)
-                .contentType("application/json").content("{\"nrId\":777,\"data\":\"2026-09-03\",\"horario\":\"09:00:00\"}"))
+                .contentType("application/json").content(json.writeValueAsString(Map.of("nrId",nrId,"data","2026-09-03","horario","09:00:00"))))
                 .andExpect(status().isConflict());
 
         var pdf = new MockMultipartFile("arquivo", "lista.pdf", "application/pdf", "%PDF-1.4 exemplo".getBytes());
@@ -229,16 +229,18 @@ class EventosHistoricoIntegrationTest {
     @Test
     void filtroPorDataEPaginacao() throws Exception {
         String adm = login("ADM", "10000000003");
+        long primeiroId = 0;
         for (int i = 0; i < 3; i++) {
-            mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
-                    .content("{\"id\":" + (880 + i) + ",\"nome\":\"NR pag " + i + "\"}")).andExpect(status().isCreated());
+            long criadoId = json.readTree(mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
+                    .content("{\"numero\":" + (880 + i) + ",\"nome\":\"NR pag " + i + "\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+            if (i == 0) primeiroId = criadoId;
         }
         mvc.perform(get("/historico?areaDoSite=NR&tamanho=2&pagina=1").header("Authorization", "Bearer " + adm))
                 .andExpect(jsonPath("$.itens.length()").value(org.hamcrest.Matchers.lessThanOrEqualTo(2)))
                 .andExpect(jsonPath("$.pagina").value(1)).andExpect(jsonPath("$.tamanho").value(2));
-        mvc.perform(get("/historico?areaDoSite=NR&registroId=880&de=2000-01-01&ate=2000-01-02").header("Authorization", "Bearer " + adm))
+        mvc.perform(get("/historico?areaDoSite=NR&registroId=" + primeiroId + "&de=2000-01-01&ate=2000-01-02").header("Authorization", "Bearer " + adm))
                 .andExpect(jsonPath("$.total").value(0));
-        mvc.perform(get("/historico?areaDoSite=NR&registroId=880&de=2000-01-01").header("Authorization", "Bearer " + adm))
+        mvc.perform(get("/historico?areaDoSite=NR&registroId=" + primeiroId + "&de=2000-01-01").header("Authorization", "Bearer " + adm))
                 .andExpect(jsonPath("$.total").value(1));
     }
 }

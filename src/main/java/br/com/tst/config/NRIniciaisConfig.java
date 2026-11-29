@@ -55,7 +55,7 @@ public class NRIniciaisConfig {
     @Bean
     CommandLineRunner carregarNrs(NRRepository repository) {
         return args -> NRS_INICIAIS.stream()
-                .filter(nome -> !repository.existsById(Long.valueOf(nome.substring(3, 5))))
+                .filter(nome -> !repository.existsByNumero(Integer.valueOf(nome.substring(3, 5))))
                 .map(nome -> new NR(Long.valueOf(nome.substring(3, 5)), nome))
                 .forEach(repository::save);
     }
