@@ -22,7 +22,7 @@ public class PortalController {
  }
 
  @GetMapping("/epis") public List<Map<String,Object>> epis(Authentication a){return jdbc.queryForList(POSSE+"select e.id,e.ca,d.nome,e.vencimento,e.substituido,coalesce(d.dias_aviso,30) as \"diasAviso\" from epis e join atuais f on f.epi_id=e.id left join cas d on d.ca=e.ca where f.funcionario_id=?",Long.valueOf(a.getName()));}
- @GetMapping("/treinamentos") public List<Map<String,Object>> treinamentos(Authentication a){return jdbc.queryForList("select t.id,concat('NR-',lpad(cast(n.numero as varchar(10)),2,'0')) as nr,n.nome,t.data,p.vencimento,p.presente,30 as \"diasAviso\" from turmas_treinamento t join nrs n on n.id=t.nr_id join presencas_treinamento p on p.turma_id=t.id where p.funcionario_id=?",Long.valueOf(a.getName()));}
+ @GetMapping("/treinamentos") public List<Map<String,Object>> treinamentos(Authentication a){return jdbc.queryForList("select t.id,concat('NR-',lpad(cast(n.numero as varchar(10)),2,'0')) as nr,n.nome,t.data,case when n.validade_meses is null then null else coalesce(p.vencimento,t.data + cast(round(n.validade_meses*30.436875) as integer)) end as vencimento,n.validade_meses as \"validadeMeses\",p.presente,30 as \"diasAviso\" from turmas_treinamento t join nrs n on n.id=t.nr_id join presencas_treinamento p on p.turma_id=t.id where p.funcionario_id=?",Long.valueOf(a.getName()));}
  public record ResumoConformidade(long total,long emDia,long proximos,long vencidos) {}
  public record Conformidade(ResumoConformidade epis,ResumoConformidade treinamentos) {}
  @GetMapping("/conformidade") public Conformidade conformidade() {

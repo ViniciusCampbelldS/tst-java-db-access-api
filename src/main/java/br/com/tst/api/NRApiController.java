@@ -59,7 +59,7 @@ public class NRApiController {
     ) {
         NR nr = buscarNr(id);
         var antes = snap(nr);
-        nr.setNumero(request.numero()); nr.setNome(request.nome().trim()); if (request.validadeMeses() != null) nr.setValidadeMeses(request.validadeMeses());
+        nr.setNumero(request.numero()); nr.setNome(request.nome().trim()); nr.setValidadeMeses(request.validadeMeses());
         var salvo = nrRepository.save(nr);
         historico.registrar("NR", salvo.getId(), "EDICAO", antes, snap(salvo));
         return NRResponse.from(salvo);

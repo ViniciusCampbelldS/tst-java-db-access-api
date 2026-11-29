@@ -247,6 +247,18 @@ class EventosHistoricoIntegrationTest {
                 .andExpect(jsonPath("$.total").value(1));
     }
     @Test
+    void edicaoPermiteRetirarValidadeDaNr() throws Exception {
+        String adm = login("ADM", "10000000018");
+        long id = json.readTree(mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
+                .content("{\"numero\":918,\"nome\":\"NR\",\"validadeMeses\":12}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
+        var resposta = json.readTree(mvc.perform(put("/nrs/" + id).header("Authorization", "Bearer " + adm).contentType("application/json")
+                .content("{\"numero\":918,\"nome\":\"NR\",\"validadeMeses\":null}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        org.junit.jupiter.api.Assertions.assertTrue(resposta.path("validadeMeses").isNull());
+    }
+
+    @Test
     void permiteNumerosDeNrIguaisComIdsDistintos() throws Exception {
         String adm = login("ADM", "10000000007");
         var primeira = json.readTree(mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm)
@@ -281,6 +293,11 @@ class EventosHistoricoIntegrationTest {
         jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente,vencimento) values(?,?,true,?)",turma,ativo,java.sql.Date.valueOf("2000-01-01"));
         jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente,vencimento) values(?,?,true,?)",turma,inativo,java.sql.Date.valueOf("2000-01-01"));
         jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente,vencimento) values(?,?,true,?)",turma,afastado,java.sql.Date.valueOf("2000-01-01"));
+        var pessoais = json.readTree(mvc.perform(get("/portal/treinamentos").header("Authorization", "Bearer " + field))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var semVencimento = java.util.stream.StreamSupport.stream(pessoais.spliterator(), false).filter(item -> item.path("id").asLong() == turma).findFirst().orElseThrow();
+        org.junit.jupiter.api.Assertions.assertTrue(semVencimento.path("vencimento").isNull());
+        org.junit.jupiter.api.Assertions.assertTrue(semVencimento.path("validadeMeses").isNull());
         var resultado = json.readTree(mvc.perform(get("/portal/conformidade").header("Authorization", "Bearer " + field))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertEquals(base.get("epis").get("total").asLong()+2,resultado.get("epis").get("total").asLong());
