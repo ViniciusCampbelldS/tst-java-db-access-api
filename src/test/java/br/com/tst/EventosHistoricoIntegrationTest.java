@@ -326,4 +326,29 @@ class EventosHistoricoIntegrationTest {
       dados=json.readTree(mvc.perform(get("/portal/situacoes-treinamentos").header("Authorization","Bearer "+field)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
       registro=java.util.stream.StreamSupport.stream(dados.spliterator(),false).filter(t->t.path("nrId").asLong()==nr).findFirst().orElseThrow(); assertEquals("em_dia",registro.path("situacao").asText());
     }
+    @Test
+    void edicaoDeParticipantesEhAtomicaEProtegeContraEdicaoSimultanea() throws Exception {
+        String adm=login("ADM","10000000034"); login("field","10000000035"); login("field","10000000036");
+        long a=idDe("10000000035"), b=idDe("10000000036");
+        long nr=json.readTree(mvc.perform(post("/nrs").header("Authorization","Bearer "+adm).contentType("application/json").content("{\"numero\":18,\"nome\":\"Turma teste\",\"validadeMeses\":12}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
+        long turma=json.readTree(mvc.perform(post("/treinamentos/turmas").header("Authorization","Bearer "+adm).contentType("application/json").content(json.writeValueAsString(Map.of("nrId",nr,"data","2026-01-01","horario","08:00","funcionarioIds",List.of(a))))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
+        var original=List.of(Map.of("funcionarioId",a,"presente",false));
+        var atualizado=List.of(Map.of("funcionarioId",a,"presente",true),Map.of("funcionarioId",b,"presente",false));
+        mvc.perform(put("/treinamentos/turmas/"+turma+"/participantes").header("Authorization","Bearer "+adm).contentType("application/json").content(json.writeValueAsString(Map.of("original",original,"participantes",atualizado)))).andExpect(status().isOk());
+        assertEquals(2,jdbc.queryForObject("select count(*) from presencas_treinamento where turma_id=?",Integer.class,turma));
+        var detalhesOriginais=Map.of("nrId",nr,"data","2026-01-01","horario","08:00");
+        var detalhesNovos=Map.of("nrId",nr,"data","2026-02-01","horario","09:00");
+        mvc.perform(put("/treinamentos/turmas/"+turma+"/participantes").header("Authorization","Bearer "+adm).contentType("application/json").content(json.writeValueAsString(Map.of("original",atualizado,"participantes",atualizado,"originalTurma",detalhesOriginais,"turma",detalhesNovos)))).andExpect(status().isOk());
+        assertEquals(java.time.LocalDate.parse("2026-02-01"),jdbc.queryForObject("select data from turmas_treinamento where id=?",java.time.LocalDate.class,turma));
+        mvc.perform(put("/treinamentos/turmas/"+turma+"/participantes").header("Authorization","Bearer "+adm).contentType("application/json").content(json.writeValueAsString(Map.of("original",atualizado,"participantes",List.of(),"originalTurma",detalhesOriginais,"turma",detalhesNovos)))).andExpect(status().isConflict());
+
+        var tentativa=Map.of("nrId",nr,"data","2026-03-01","horario","09:00");
+        mvc.perform(put("/treinamentos/turmas/"+turma+"/participantes").header("Authorization","Bearer "+adm).contentType("application/json").content(json.writeValueAsString(Map.of("original",original,"participantes",List.of(),"originalTurma",detalhesNovos,"turma",tentativa)))).andExpect(status().isConflict());
+        assertEquals(java.time.LocalDate.parse("2026-02-01"),jdbc.queryForObject("select data from turmas_treinamento where id=?",java.time.LocalDate.class,turma));
+        mvc.perform(put("/treinamentos/turmas/"+turma+"/participantes").header("Authorization","Bearer "+adm).contentType("application/json").content(json.writeValueAsString(Map.of("original",original,"participantes",List.of())))).andExpect(status().isConflict());
+        assertEquals(2,jdbc.queryForObject("select count(*) from presencas_treinamento where turma_id=?",Integer.class,turma));
+        mvc.perform(put("/treinamentos/turmas/"+turma+"/participantes").header("Authorization","Bearer "+adm).contentType("application/json").content(json.writeValueAsString(Map.of("original",atualizado,"participantes",List.of())))).andExpect(status().isOk());
+        assertEquals(0,jdbc.queryForObject("select count(*) from presencas_treinamento where turma_id=?",Integer.class,turma));
+        assertEquals(1,jdbc.queryForObject("select count(*) from turmas_treinamento where id=?",Integer.class,turma));
+    }
 }

@@ -28,6 +28,8 @@ public class TreinamentoApiController {
                                @NotNull LocalTime horario, @NotEmpty @Size(max = 100) List<@Positive Long> funcionarioIds) {}
     public record EditarTurmaRequest(@NotNull @Positive Long nrId, @NotNull LocalDate data, @NotNull LocalTime horario) {}
     public record PresencaRequest(@NotNull Boolean presente) {}
+    public record ParticipanteRequest(@NotNull @Positive Long funcionarioId, @NotNull Boolean presente) {}
+    public record ParticipantesRequest(@NotNull @Size(max=100) List<@NotNull @Valid ParticipanteRequest> participantes, @NotNull @Size(max=100) List<@NotNull @Valid ParticipanteRequest> original, @Valid EditarTurmaRequest turma, @Valid EditarTurmaRequest originalTurma) {}
     private static Map<String,Object> documentoSnap(String nome, String tipo, int tamanho) {
         var m = new java.util.LinkedHashMap<String,Object>();
         m.put("documentoNome", nome); m.put("tipo", tipo); m.put("tamanhoBytes", tamanho);
@@ -90,7 +92,7 @@ public class TreinamentoApiController {
 
     @GetMapping("/turmas")
     public List<Map<String,Object>> turmas() {
-        return jdbc.queryForList("select t.id,t.nr_id as \"nrId\",n.validade_meses as \"validadeMeses\",n.numero as \"nrNumero\",n.nome as \"nrNome\",t.data,t.horario,t.documento_nome as \"documentoNome\",p.funcionario_id as \"funcionarioId\",f.nome as funcionario,p.presente,p.vencimento from turmas_treinamento t join nrs n on n.id=t.nr_id join presencas_treinamento p on p.turma_id=t.id join funcionarios f on f.id=p.funcionario_id order by t.data desc,t.id desc");
+        return jdbc.queryForList("select t.id,t.nr_id as \"nrId\",n.validade_meses as \"validadeMeses\",n.numero as \"nrNumero\",n.nome as \"nrNome\",t.data,t.horario,t.documento_nome as \"documentoNome\",p.funcionario_id as \"funcionarioId\",f.nome as funcionario,p.presente,p.vencimento from turmas_treinamento t join nrs n on n.id=t.nr_id left join presencas_treinamento p on p.turma_id=t.id left join funcionarios f on f.id=p.funcionario_id order by t.data desc,t.id desc");
     }
 
     @PostMapping("/turmas")
@@ -108,6 +110,55 @@ public class TreinamentoApiController {
         for(var id:ids) jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente) values(?,?,false)",turmaId,id);
         historico.registrar("TURMA", turmaId, "CRIACAO", null, Map.of("nrId", request.nrId(), "data", request.data().toString(), "horario", request.horario().toString(), "funcionarioIds", ids));
         return turma;
+    }
+
+    @PutMapping("/turmas/{turmaId}/participantes")
+    @org.springframework.transaction.annotation.Transactional
+    public void salvarParticipantes(@PathVariable long turmaId, @Valid @RequestBody ParticipantesRequest request) {
+        var turmas = jdbc.queryForList("select nr_id,data,horario from turmas_treinamento where id=? for update", turmaId);
+        if (turmas.isEmpty()) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "Turma não encontrada.");
+        if ((request.turma()==null) != (request.originalTurma()==null)) throw new IllegalArgumentException("Informe os dados originais da turma.");
+        if (request.turma()!=null) {
+            var t=turmas.getFirst(); var original=request.originalTurma(); var atual=request.turma();
+            if (((Number)t.get("nr_id")).longValue()!=original.nrId() || !LocalDate.parse(t.get("data").toString()).equals(original.data()) || !LocalTime.parse(t.get("horario").toString()).equals(original.horario())) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,"A turma foi alterada por outra pessoa. Recarregue antes de salvar.");
+            if (jdbc.queryForObject("select count(*) from nrs where id=?",Integer.class,atual.nrId())==0) throw new IllegalArgumentException("NR não cadastrada.");
+            if (!atual.equals(original)) {
+                jdbc.update("update turmas_treinamento set nr_id=?,data=?,horario=? where id=?",atual.nrId(),atual.data(),atual.horario(),turmaId);
+                if (!atual.nrId().equals(original.nrId()) || !atual.data().equals(original.data())) jdbc.update("update presencas_treinamento set vencimento=?::date + (select cast(round(validade_meses*30.436875) as integer) from nrs where id=?) where turma_id=? and presente=true",atual.data(),atual.nrId(),turmaId);
+                historico.registrar("TURMA",turmaId,"EDICAO",Map.of("nrId",original.nrId(),"data",original.data().toString(),"horario",original.horario().toString()),Map.of("nrId",atual.nrId(),"data",atual.data().toString(),"horario",atual.horario().toString()));
+            }
+        }
+        var atuais = jdbc.queryForList("select funcionario_id,presente,concluido_em,vencimento from presencas_treinamento where turma_id=? order by funcionario_id for update",turmaId);
+        var antes = new java.util.LinkedHashMap<Long,Boolean>();
+        for (var row : atuais) antes.put(((Number)row.get("funcionario_id")).longValue(), Boolean.TRUE.equals(row.get("presente")));
+        var esperado = new java.util.LinkedHashMap<Long,Boolean>();
+        for (var p : request.original()) if (esperado.put(p.funcionarioId(),p.presente()) != null) throw new IllegalArgumentException("Funcionário repetido.");
+        if (!antes.equals(esperado)) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,"A turma foi alterada por outra pessoa. Recarregue antes de salvar.");
+        var novo = new java.util.LinkedHashMap<Long,Boolean>();
+        for (var p : request.participantes()) {
+            if (novo.put(p.funcionarioId(),p.presente()) != null) throw new IllegalArgumentException("Funcionário repetido.");
+            if (!antes.containsKey(p.funcionarioId()) && jdbc.queryForObject("select count(*) from funcionarios where id=? and status <> 'In'",Integer.class,p.funcionarioId()) == 0) throw new IllegalArgumentException("Funcionário inexistente ou inativo.");
+        }
+        for (var row : atuais) {
+            long id=((Number)row.get("funcionario_id")).longValue();
+            if (!novo.containsKey(id)) {
+                historico.registrar("TURMA",turmaId,"PARTICIPANTE_EXCLUSAO",presencaSnap(row,id),null);
+                jdbc.update("delete from presencas_treinamento where turma_id=? and funcionario_id=?",turmaId,id);
+            }
+        }
+        for (var item : novo.entrySet()) {
+            long id=item.getKey(); boolean presente=item.getValue();
+            if (!antes.containsKey(id)) {
+                jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente) values(?,?,false)",turmaId,id);
+                historico.registrar("TURMA",turmaId,"PARTICIPANTE_INCLUSAO",null,presencaSnap(jdbc.queryForMap("select presente,concluido_em,vencimento from presencas_treinamento where turma_id=? and funcionario_id=?",turmaId,id),id));
+            }
+            if (presente != antes.getOrDefault(id,false)) {
+                var estadoSql="select presente,concluido_em,vencimento from presencas_treinamento where turma_id=? and funcionario_id=?";
+                var anterior=jdbc.queryForMap(estadoSql,turmaId,id);
+                jdbc.update("update presencas_treinamento set presente=?,concluido_em=case when ? then current_date else null end,vencimento=case when ? then (select t.data + cast(round(n.validade_meses*30.436875) as integer) from nrs n join turmas_treinamento t on t.nr_id=n.id where t.id=?) else null end where turma_id=? and funcionario_id=?",presente,presente,presente,turmaId,turmaId,id);
+                historico.registrar("TURMA",turmaId,"PRESENCA",presencaSnap(anterior,id),presencaSnap(jdbc.queryForMap(estadoSql,turmaId,id),id));
+            }
+        }
     }
 
     @PatchMapping("/turmas/{turmaId}/participantes/{funcionarioId}")
