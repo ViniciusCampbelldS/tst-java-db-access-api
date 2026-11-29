@@ -42,6 +42,7 @@ class EventosHistoricoIntegrationTest {
     @Autowired FuncionarioRepository repository;
     @Autowired PasswordEncoder encoder;
     @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate jdbc;
 
     @BeforeAll
     static void tabelas(@Autowired JdbcTemplate jdbc) {
@@ -60,7 +61,7 @@ class EventosHistoricoIntegrationTest {
         f.setPermissoes(role);
         f.setSenhaHash(encoder.encode("Senha-de-teste-123"));
         repository.save(f);
-        return json.readTree(mvc.perform(post("/auth/login").contentType("application/json")
+        return json.readTree(mvc.perform(post("/auth/login").with(req -> { req.setRemoteAddr("teste-" + cpf); return req; }).contentType("application/json")
                 .content(json.writeValueAsString(Map.of("email", cpf, "senha", "Senha-de-teste-123")))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString()).get("access_token").asText();
     }
@@ -257,5 +258,34 @@ class EventosHistoricoIntegrationTest {
         org.junit.jupiter.api.Assertions.assertNotEquals(primeira.get("id").asLong(), segunda.get("id").asLong());
         assertEquals(900, primeira.get("numero").asInt());
         assertEquals(900, segunda.get("numero").asInt());
+    }
+    @Test
+    void conformidadeGlobalNaoExibePessoasEConsideraApenasAtivosEAfastados() throws Exception {
+        String adm = login("ADM", "10000000020");
+        String field = login("field", "10000000021");
+        login("field", "10000000022"); login("field", "10000000023");
+        long ativo = idDe("10000000021"), inativo = idDe("10000000022"), afastado = idDe("10000000023");
+        var pessoaAfastada = repository.findById(afastado).orElseThrow(); pessoaAfastada.setStatus("Af"); repository.save(pessoaAfastada);
+        var pessoa = repository.findById(inativo).orElseThrow(); pessoa.setStatus("In"); repository.save(pessoa);
+        var base = json.readTree(mvc.perform(get("/portal/conformidade").header("Authorization", "Bearer " + field))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        long epiAtivo=criarEpi(adm,987650001), epiInativo=criarEpi(adm,987650002), epiAfastado=criarEpi(adm,987650003);
+        for (var par : List.of(new long[]{ativo,epiAtivo}, new long[]{inativo,epiInativo}, new long[]{afastado,epiAfastado})) {
+            Long entrega=jdbc.queryForObject("insert into entregas_epi(funcionario_id,criada_em) values(?,current_timestamp) returning id",Long.class,par[0]);
+            jdbc.update("insert into entrega_epi_itens(entrega_id,epi_id) values(?,?)",entrega,par[1]);
+        }
+        long nr = json.readTree(mvc.perform(post("/nrs").header("Authorization", "Bearer " + adm).contentType("application/json")
+                .content("{\"numero\":919,\"nome\":\"NR sem vencimento\"}")).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).get("id").asLong();
+        Long turma=jdbc.queryForObject("insert into turmas_treinamento(nr_id,data,horario) values(?,current_date,current_time) returning id",Long.class,nr);
+        jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente,vencimento) values(?,?,true,?)",turma,ativo,java.sql.Date.valueOf("2000-01-01"));
+        jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente,vencimento) values(?,?,true,?)",turma,inativo,java.sql.Date.valueOf("2000-01-01"));
+        jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente,vencimento) values(?,?,true,?)",turma,afastado,java.sql.Date.valueOf("2000-01-01"));
+        var resultado = json.readTree(mvc.perform(get("/portal/conformidade").header("Authorization", "Bearer " + field))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(base.get("epis").get("total").asLong()+2,resultado.get("epis").get("total").asLong());
+        assertEquals(base.get("treinamentos").get("total").asLong()+2,resultado.get("treinamentos").get("total").asLong());
+        assertEquals(base.get("treinamentos").get("emDia").asLong()+2,resultado.get("treinamentos").get("emDia").asLong());
+        org.junit.jupiter.api.Assertions.assertFalse(resultado.toString().contains("funcionario"));
     }
 }
