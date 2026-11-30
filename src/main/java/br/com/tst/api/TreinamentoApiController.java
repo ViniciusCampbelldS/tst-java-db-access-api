@@ -92,7 +92,7 @@ public class TreinamentoApiController {
 
     @GetMapping("/turmas")
     public List<Map<String,Object>> turmas() {
-        return jdbc.queryForList("select t.id,t.nr_id as \"nrId\",n.validade_meses as \"validadeMeses\",n.numero as \"nrNumero\",n.nome as \"nrNome\",t.data,t.horario,t.documento_nome as \"documentoNome\",p.funcionario_id as \"funcionarioId\",f.nome as funcionario,p.presente,p.vencimento from turmas_treinamento t join nrs n on n.id=t.nr_id left join presencas_treinamento p on p.turma_id=t.id left join funcionarios f on f.id=p.funcionario_id order by t.data desc,t.id desc");
+        return jdbc.queryForList("select t.id,t.nr_id as \"nrId\",n.validade_meses as \"validadeMeses\",n.numero as \"nrNumero\",n.nome as \"nrNome\",t.data,t.horario,t.documento_nome as \"documentoNome\",p.funcionario_id as \"funcionarioId\",f.nome as funcionario,p.presente,case when p.presente=true and n.validade_meses is not null then cast(t.data + n.validade_meses * interval '1 month' as date) else null end as vencimento from turmas_treinamento t join nrs n on n.id=t.nr_id left join presencas_treinamento p on p.turma_id=t.id left join funcionarios f on f.id=p.funcionario_id order by t.data desc,t.id desc");
     }
 
     @PostMapping("/turmas")
@@ -124,7 +124,7 @@ public class TreinamentoApiController {
             if (jdbc.queryForObject("select count(*) from nrs where id=?",Integer.class,atual.nrId())==0) throw new IllegalArgumentException("NR não cadastrada.");
             if (!atual.equals(original)) {
                 jdbc.update("update turmas_treinamento set nr_id=?,data=?,horario=? where id=?",atual.nrId(),atual.data(),atual.horario(),turmaId);
-                if (!atual.nrId().equals(original.nrId()) || !atual.data().equals(original.data())) jdbc.update("update presencas_treinamento set vencimento=?::date + (select cast(round(validade_meses*30.436875) as integer) from nrs where id=?) where turma_id=? and presente=true",atual.data(),atual.nrId(),turmaId);
+                if (!atual.nrId().equals(original.nrId()) || !atual.data().equals(original.data())) jdbc.update("update presencas_treinamento set vencimento=cast(?::date + (select validade_meses * interval '1 month' from nrs where id=?) as date) where turma_id=? and presente=true",atual.data(),atual.nrId(),turmaId);
                 historico.registrar("TURMA",turmaId,"EDICAO",Map.of("nrId",original.nrId(),"data",original.data().toString(),"horario",original.horario().toString()),Map.of("nrId",atual.nrId(),"data",atual.data().toString(),"horario",atual.horario().toString()));
             }
         }
@@ -155,7 +155,7 @@ public class TreinamentoApiController {
             if (presente != antes.getOrDefault(id,false)) {
                 var estadoSql="select presente,concluido_em,vencimento from presencas_treinamento where turma_id=? and funcionario_id=?";
                 var anterior=jdbc.queryForMap(estadoSql,turmaId,id);
-                jdbc.update("update presencas_treinamento set presente=?,concluido_em=case when ? then current_date else null end,vencimento=case when ? then (select t.data + cast(round(n.validade_meses*30.436875) as integer) from nrs n join turmas_treinamento t on t.nr_id=n.id where t.id=?) else null end where turma_id=? and funcionario_id=?",presente,presente,presente,turmaId,turmaId,id);
+                jdbc.update("update presencas_treinamento set presente=?,concluido_em=case when ? then current_date else null end,vencimento=case when ? then (select cast(t.data + n.validade_meses * interval '1 month' as date) from nrs n join turmas_treinamento t on t.nr_id=n.id where t.id=?) else null end where turma_id=? and funcionario_id=?",presente,presente,presente,turmaId,turmaId,id);
                 historico.registrar("TURMA",turmaId,"PRESENCA",presencaSnap(anterior,id),presencaSnap(jdbc.queryForMap(estadoSql,turmaId,id),id));
             }
         }
@@ -171,7 +171,7 @@ public class TreinamentoApiController {
         jdbc.update("""
             update presencas_treinamento set presente=?,
             concluido_em=case when ? then current_date else null end,
-            vencimento=case when ? then current_date + (select cast(round(n.validade_meses*30.436875) as integer) from nrs n join turmas_treinamento t on t.nr_id=n.id where t.id=?) else null end
+            vencimento=case when ? then (select cast(t.data + n.validade_meses * interval '1 month' as date) from nrs n join turmas_treinamento t on t.nr_id=n.id where t.id=?) else null end
             where turma_id=? and funcionario_id=?
             """,request.presente(),request.presente(),request.presente(),turmaId,turmaId,funcionarioId);
         historico.registrar("TURMA", turmaId, "PRESENCA", presencaSnap(antes.getFirst(), funcionarioId), presencaSnap(jdbc.queryForMap(estadoSql,turmaId,funcionarioId), funcionarioId));

@@ -8,6 +8,6 @@ public record NRRequest(
         @NotBlank(message = "Informe o nome da NR.")
         @Size(max = 250, message = "O nome deve possuir no máximo 250 caracteres.")
         String nome,
-        @jakarta.validation.constraints.Positive Double validadeMeses
+        @jakarta.validation.constraints.Positive Double validadeMeses, @jakarta.validation.constraints.Min(0) Integer diasAviso
 ) {
 }

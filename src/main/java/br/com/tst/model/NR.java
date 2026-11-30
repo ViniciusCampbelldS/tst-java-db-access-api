@@ -28,6 +28,11 @@ public class NR {
     @Column(name = "validade_meses")
     private Double validadeMeses;
 
+    @Column(name = "dias_aviso")
+    private Integer diasAviso = 30;
+    public Integer getDiasAviso() { return diasAviso; }
+    public void setDiasAviso(Integer v) { diasAviso = v; }
+
     public NR() {
     }
 

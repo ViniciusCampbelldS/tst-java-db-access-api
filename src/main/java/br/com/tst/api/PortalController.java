@@ -22,7 +22,7 @@ public class PortalController {
  }
 
  @GetMapping("/epis") public List<Map<String,Object>> epis(Authentication a){return jdbc.queryForList(POSSE+"select e.id,e.ca,d.nome,e.vencimento,e.substituido,coalesce(d.dias_aviso,30) as \"diasAviso\" from epis e join atuais f on f.epi_id=e.id left join cas d on d.ca=e.ca where f.funcionario_id=?",Long.valueOf(a.getName()));}
- @GetMapping("/treinamentos") public List<Map<String,Object>> treinamentos(Authentication a){return jdbc.queryForList("select t.id,concat('NR-',lpad(cast(n.numero as varchar(10)),2,'0')) as nr,n.nome,t.data,case when n.validade_meses is null then null else coalesce(p.vencimento,t.data + cast(round(n.validade_meses*30.436875) as integer)) end as vencimento,n.validade_meses as \"validadeMeses\",p.presente,30 as \"diasAviso\" from turmas_treinamento t join nrs n on n.id=t.nr_id join presencas_treinamento p on p.turma_id=t.id where p.funcionario_id=?",Long.valueOf(a.getName()));}
+ @GetMapping("/treinamentos") public List<Map<String,Object>> treinamentos(Authentication a){return jdbc.queryForList("select t.id,concat('NR-',lpad(cast(n.numero as varchar(10)),2,'0')) as nr,n.nome,t.data,case when n.validade_meses is null then null else cast(t.data + n.validade_meses * interval '1 month' as date) end as vencimento,n.validade_meses as \"validadeMeses\",p.presente,coalesce(n.dias_aviso,30) as \"diasAviso\" from turmas_treinamento t join nrs n on n.id=t.nr_id join presencas_treinamento p on p.turma_id=t.id where p.funcionario_id=?",Long.valueOf(a.getName()));}
  public record ResumoConformidade(long total,long emDia,long proximos,long vencidos) {}
  public record Conformidade(ResumoConformidade epis,ResumoConformidade treinamentos) {}
  @GetMapping("/conformidade") public Conformidade conformidade() {
@@ -49,16 +49,16 @@ public class PortalController {
       select p.funcionario_id,t.nr_id,t.data,row_number() over(partition by p.funcionario_id,t.nr_id order by t.data desc,t.id desc) ordem
       from presencas_treinamento p join turmas_treinamento t on t.id=p.turma_id where p.presente=true and t.data<=?
     )
-    select f.id funcionario_id,f.nome funcionario,n.id nr_id,n.numero,n.nome,n.validade_meses,c.data
+    select f.id funcionario_id,f.nome funcionario,n.id nr_id,n.numero,n.nome,n.validade_meses,coalesce(n.dias_aviso,30) dias_aviso,c.data
     from pares x join funcionarios f on f.id=x.funcionario_id join nrs n on n.id=x.nr_id
     left join concluidos c on c.funcionario_id=x.funcionario_id and c.nr_id=x.nr_id and c.ordem=1
     where f.status in ('At','Af') and (cast(? as bigint) is null or f.id=?) order by f.nome,n.numero,n.nome
     """;
   return jdbc.query(sql,(rs,i)->{
    var data=rs.getObject("data",java.time.LocalDate.class); var validade=(Number)rs.getObject("validade_meses");
-   java.time.LocalDate vencimento=data==null||validade==null?null:data.plusDays(Math.round(validade.doubleValue()*30.436875));
+   java.time.LocalDate vencimento=data==null||validade==null?null:data.plusMonths(validade.longValue()).plusDays(Math.round((validade.doubleValue()-validade.longValue())*30));
    Long dias=vencimento==null?null:java.time.temporal.ChronoUnit.DAYS.between(hoje,vencimento);
-   String situacao=data==null||dias!=null&&dias<0?"vencido":dias!=null&&dias<=30?"proximo":"em_dia";
+   String situacao=data==null||dias!=null&&dias<0?"vencido":dias!=null&&dias<=rs.getInt("dias_aviso")?"proximo":"em_dia";
    return new SituacaoTreinamento(rs.getLong("funcionario_id"),rs.getString("funcionario"),rs.getLong("nr_id"),rs.getLong("numero"),rs.getString("nome"),data,vencimento,situacao,dias);
   },hoje,hoje,funcionarioId,funcionarioId);
  }

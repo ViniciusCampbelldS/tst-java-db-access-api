@@ -327,6 +327,23 @@ class EventosHistoricoIntegrationTest {
       registro=java.util.stream.StreamSupport.stream(dados.spliterator(),false).filter(t->t.path("nrId").asLong()==nr).findFirst().orElseThrow(); assertEquals("em_dia",registro.path("situacao").asText());
     }
     @Test
+    void prazoDeAvisoEVinculosDaNrSaoAplicados() throws Exception {
+        String adm=login("ADM","10000000041"); String field=login("field","10000000042"); long funcionario=idDe("10000000042");
+        long nr=json.readTree(mvc.perform(post("/nrs").header("Authorization","Bearer "+adm).contentType("application/json").content("{\"numero\":18,\"nome\":\"Teste aviso\",\"validadeMeses\":12,\"diasAviso\":400}"))
+          .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
+        String vinculos=json.writeValueAsString(Map.of("original",List.of(),"funcionarios",List.of(funcionario)));
+        mvc.perform(put("/nrs/"+nr+"/funcionarios").header("Authorization","Bearer "+field).contentType("application/json").content(vinculos)).andExpect(status().isForbidden());
+        mvc.perform(put("/nrs/"+nr+"/funcionarios").header("Authorization","Bearer "+adm).contentType("application/json").content(vinculos)).andExpect(status().isOk());
+        mvc.perform(put("/nrs/"+nr+"/funcionarios").header("Authorization","Bearer "+adm).contentType("application/json").content(vinculos)).andExpect(status().isConflict());
+        Long turma=jdbc.queryForObject("insert into turmas_treinamento(nr_id,data,horario) values(?,current_date,current_time) returning id",Long.class,nr);
+        jdbc.update("insert into presencas_treinamento(turma_id,funcionario_id,presente) values(?,?,true)",turma,funcionario);
+        var dados=json.readTree(mvc.perform(get("/portal/situacoes-treinamentos").header("Authorization","Bearer "+field)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var registro=java.util.stream.StreamSupport.stream(dados.spliterator(),false).filter(t->t.path("nrId").asLong()==nr).findFirst().orElseThrow();
+        assertEquals("proximo",registro.path("situacao").asText());
+        mvc.perform(put("/nrs/"+nr+"/funcionarios").header("Authorization","Bearer "+adm).contentType("application/json").content(json.writeValueAsString(Map.of("original",List.of(funcionario),"funcionarios",List.of())))).andExpect(status().isOk());
+        assertEquals(0,jdbc.queryForObject("select count(*) from funcionarios_nrs where nr_id=?",Integer.class,nr));
+    }
+    @Test
     void edicaoDeParticipantesEhAtomicaEProtegeContraEdicaoSimultanea() throws Exception {
         String adm=login("ADM","10000000034"); login("field","10000000035"); login("field","10000000036");
         long a=idDe("10000000035"), b=idDe("10000000036");
