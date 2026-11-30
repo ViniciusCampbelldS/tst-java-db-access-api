@@ -25,7 +25,7 @@ public class HistoricoService {
         this.json = json;
     }
 
-    public record Comentario(String texto, java.time.Instant criadoEm) {}
+    public record Comentario(String texto, java.time.Instant criadoEm, String autorNome) {}
 
     public record Evento(Long id, Long autorId, String autorNome, java.time.Instant criadoEm, String areaDoSite,
                          Long registroId, String acao, Object antes, Object depois, List<Comentario> comentarios, Integer numeroNr, String funcionarioNome) {}
@@ -99,10 +99,10 @@ public class HistoricoService {
 
         var ids = linhas.stream().map(Linha::id).toList();
         var comentarios = new java.util.HashMap<Long, List<Comentario>>();
-        jdbc.query("select historico_id,texto,criado_em from historico_comentarios where historico_id in ("
+        jdbc.query("select historico_id,texto,criado_em,(select f.nome from funcionarios f where f.id=historico_comentarios.autor_id) autor_nome from historico_comentarios where historico_id in ("
                 + String.join(",", java.util.Collections.nCopies(ids.size(), "?")) + ") order by id",
                 rs -> { comentarios.computeIfAbsent(rs.getLong("historico_id"), k -> new ArrayList<>())
-                        .add(new Comentario(rs.getString("texto"), rs.getTimestamp("criado_em").toInstant())); }, ids.toArray());
+                        .add(new Comentario(rs.getString("texto"), rs.getTimestamp("criado_em").toInstant(), rs.getString("autor_nome"))); }, ids.toArray());
 
         var itens = linhas.stream().map(l -> new Evento(l.id(), l.autorId(), l.autorNome(), l.criadoEm(), l.areaDoSite(),
                 l.registroId(), l.acao(), l.antes(), l.depois(), comentarios.getOrDefault(l.id(), List.of()), numeroNr(l), funcionarioNome(l))).toList();
@@ -155,7 +155,7 @@ public class HistoricoService {
             throw new RegistroNaoEncontradoException("Evento do histórico não encontrado.");
         }
         jdbc.update("insert into historico_comentarios(historico_id,autor_id,texto) values(?,?,?)", eventoId, autor(), texto.trim());
-        return jdbc.query("select texto,criado_em from historico_comentarios where historico_id=? order by id", (rs, n) -> new Comentario(rs.getString("texto"), rs.getTimestamp("criado_em").toInstant()), eventoId);
+        return jdbc.query("select texto,criado_em,(select f.nome from funcionarios f where f.id=historico_comentarios.autor_id) autor_nome from historico_comentarios where historico_id=? order by id", (rs, n) -> new Comentario(rs.getString("texto"), rs.getTimestamp("criado_em").toInstant(), rs.getString("autor_nome")), eventoId);
     }
 
     private record Linha(Long id, Long autorId, String autorNome, java.time.Instant criadoEm, String areaDoSite,

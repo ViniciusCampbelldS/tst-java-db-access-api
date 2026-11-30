@@ -17,7 +17,7 @@ public class SecurityConfig {
  .exceptionHandling(e->e.authenticationEntryPoint((q,r,x)->r.sendError(401)).accessDeniedHandler((q,r,x)->r.sendError(403)))
  .authorizeHttpRequests(a->a
  .requestMatchers(HttpMethod.OPTIONS,"/**").permitAll()
- .requestMatchers("/auth/login","/auth/recuperar-senha","/auth/redefinir-senha","/error").permitAll()
+ .requestMatchers("/health","/auth/login","/auth/recuperar-senha","/auth/redefinir-senha","/error").permitAll()
  .requestMatchers("/auth/me","/auth/logout").authenticated()
  .requestMatchers("/portal/**").authenticated()
  .requestMatchers(HttpMethod.GET,"/funcionarios/me").authenticated()
